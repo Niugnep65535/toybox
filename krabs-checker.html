@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>三人對決跳棋 (37孔)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f8fafc;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .board-shadow {
+            filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.25));
+        }
+        @keyframes pulseRing {
+            0%, 100% { transform: scale(1); opacity: 0.95; }
+            50% { transform: scale(1.18); opacity: 0.65; }
+        }
+        .valid-hint {
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: pulseRing 1.2s ease-in-out infinite;
+            cursor: pointer;
+        }
+        .piece-group {
+            cursor: pointer;
+            transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+            transform-box: fill-box;
+            transform-origin: center;
+        }
+        .piece-group:hover {
+            transform: scale(1.08);
+        }
+        .piece-selected {
+            transform: scale(1.16) !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-3 sm:p-4">
+
+    <div class="w-full max-w-lg flex flex-col items-center">
+        <!-- 標題與重置按鈕 -->
+        <div class="w-full flex items-center justify-between mb-3 px-1">
+            <div>
+                <h1 class="text-lg sm:text-xl font-black text-slate-800 tracking-tight">雙人對決跳棋</h1>
+                <p class="text-xs text-slate-500">本地雙人輪流對戰｜跳過非己方棋子可吃子，任一方全滅時吃子多者勝</p>
+            </div>
+            <button id="btnReset" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 active:scale-95 text-white text-xs font-bold rounded-xl shadow transition">
+                重新開始
+            </button>
+        </div>
+
+        <!-- 雙方狀態與進度列 -->
+        <div class="w-full grid grid-cols-2 gap-3 mb-3">
+            <div id="card-r" class="p-2.5 rounded-2xl border-2 bg-white transition-all flex flex-col items-center">
+                <div class="flex items-center gap-1.5">
+                    <span class="w-3.5 h-3.5 rounded-full bg-[#ef4444] shadow-inner"></span>
+                    <span class="font-bold text-sm text-slate-800">紅方</span>
+                </div>
+                <span id="score-r" class="text-xs font-bold text-slate-500 mt-1">吃子: 0 顆｜剩餘: 6 顆</span>
+            </div>
+
+            <div id="card-b" class="p-2.5 rounded-2xl border-2 bg-white transition-all flex flex-col items-center">
+                <div class="flex items-center gap-1.5">
+                    <span class="w-3.5 h-3.5 rounded-full bg-[#3b82f6] shadow-inner"></span>
+                    <span class="font-bold text-sm text-slate-800">藍方</span>
+                </div>
+                <span id="score-b" class="text-xs font-bold text-slate-500 mt-1">吃子: 0 顆｜剩餘: 6 顆</span>
+            </div>
+        </div>
+
+        <!-- 當前回合與操作提示列 -->
+        <div class="w-full flex items-center justify-between bg-white px-4 py-2.5 rounded-2xl shadow-sm border border-slate-200 mb-3 min-h-[46px]">
+            <div id="turnBanner" class="flex items-center gap-2 text-sm font-bold text-slate-800">
+                <!-- 由 JS 動態更新 -->
+            </div>
+            <button id="btnEndTurn" class="hidden px-3 py-1 bg-amber-500 hover:bg-amber-600 active:scale-95 text-white text-xs font-bold rounded-lg shadow-sm transition">
+                結束連跳
+            </button>
+        </div>
+
+        <!-- 互動式 SVG 棋盤（37 孔） -->
+        <div class="w-full aspect-square max-w-[440px] flex items-center justify-center relative">
+            <svg id="boardSvg" viewBox="-145 -135 290 270" class="w-full h-full board-shadow" aria-label="三人對決六角星跳棋棋盤">
+                <defs>
+                    <!-- 紅、黃、藍立體彈珠漸層 -->
+                    <radialGradient id="grad-r" cx="35%" cy="30%" r="70%">
+                        <stop offset="0%" stop-color="#fca5a5" />
+                        <stop offset="35%" stop-color="#ef4444" />
+                        <stop offset="100%" stop-color="#991b1b" />
+                    </radialGradient>
+                    <radialGradient id="grad-y" cx="35%" cy="30%" r="70%">
+                        <stop offset="0%" stop-color="#fef08a" />
+                        <stop offset="35%" stop-color="#eab308" />
+                        <stop offset="100%" stop-color="#854d0e" />
+                    </radialGradient>
+                    <radialGradient id="grad-b" cx="35%" cy="30%" r="70%">
+                        <stop offset="0%" stop-color="#93c5fd" />
+                        <stop offset="35%" stop-color="#3b82f6" />
+                        <stop offset="100%" stop-color="#1e40af" />
+                    </radialGradient>
+                </defs>
+
+                <!-- 黑色六角星底板 -->
+                <polygon 
+                    points="0,-128 36,-68 116,-68 78,0 116,68 36,68 0,128 -36,68 -116,68 -78,0 -116,-68 -36,-68" 
+                    fill="#111827" 
+                    stroke="#000000" 
+                    stroke-width="6" 
+                    stroke-linejoin="round" 
+                />
+
+                <!-- 圖層 1：底層孔洞與終點屬性標記 -->
+                <g id="holesLayer" stroke-width="2"></g>
+
+                <!-- 圖層 2：連跳軌跡線 -->
+                <g id="trailLayer"></g>
+
+                <!-- 圖層 3：可移動/可跳躍的目標提示圈 -->
+                <g id="hintsLayer"></g>
+
+                <!-- 圖層 4：立體棋子 -->
+                <g id="piecesLayer"></g>
+            </svg>
+        </div>
+
+        <!-- 底部簡明操作說明 -->
+        <div class="mt-3 text-center text-xs text-slate-500 flex flex-wrap justify-center gap-x-4 gap-y-1">
+            <span>⚪ 白圈：相鄰走一步</span>
+            <span>🟡 金圈：跳過鄰子（可吃掉對手與黃色路障，不吃己子）</span>
+        </div>
+    </div>
+
+    <!-- 勝利彈窗（自訂 Modal，絕不使用 alert） -->
+    <div id="winModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-3xl p-6 max-w-xs w-full text-center shadow-2xl border border-slate-100 transform transition-all">
+            <div id="winBadge" class="w-16 h-16 rounded-full mx-auto mb-3 flex items-center justify-center text-3xl shadow-md">🏆</div>
+            <h2 id="winTitle" class="text-2xl font-black text-slate-800 mb-1">紅方獲勝！</h2>
+            <p id="winDesc" class="text-sm text-slate-500 mb-5">已成功將全部 6 顆棋子移入終點區！</p>
+            <button id="btnPlayAgain" class="w-full py-3 bg-slate-800 hover:bg-slate-700 active:scale-95 text-white font-bold rounded-2xl shadow transition">
+                再來一局
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 棋盤定義（嚴格對應 1-2-7-6-5-6-7-2-1 共 37 孔）
+        // ==========================================
+        const DY = 25.98076211; // 30 * sin(60°)
+        const DX = 30;          // 水平相鄰孔距
+
+        // 9 列屬性定義：
+        // r = 紅色起始點 (6顆)；b = 藍色起始點 (6顆)；y = 黃色不可移動路障 (5顆)
+        // w = 空白安全格
+        // rr = 藍方停留直接死；紅方停留後若下一己方回合未移動則死
+        // bb = 紅方停留直接死；藍方停留後若下一己方回合未移動則死
+        const BOARD_SPEC = [
+            { row: 0, y: -4 * DY, cells: ['r'] },
+            { row: 1, y: -3 * DY, cells: ['r', 'r'] },
+            { row: 2, y: -2 * DY, cells: ['rr', 'rr', 'r', 'r', 'r', 'bb', 'bb'] },
+            { row: 3, y: -1 * DY, cells: ['rr', 'w', 'w', 'w', 'w', 'bb'] },
+            { row: 4, y:  0 * DY, cells: ['y', 'y', 'y', 'y', 'y'] },
+            { row: 5, y:  1 * DY, cells: ['bb', 'w', 'w', 'w', 'w', 'rr'] },
+            { row: 6, y:  2 * DY, cells: ['bb', 'bb', 'b', 'b', 'b', 'rr', 'rr'] },
+            { row: 7, y:  3 * DY, cells: ['b', 'b'] },
+            { row: 8, y:  4 * DY, cells: ['b'] }
+        ];
+
+        const PLAYERS = ['r', 'b'];
+        const PLAYER_META = {
+            r: { name: '紅方', color: '#ef4444', ring: '#fecaca', text: 'text-red-600', border: 'border-red-500' },
+            b: { name: '藍方', color: '#3b82f6', ring: '#bfdbfe', text: 'text-blue-600', border: 'border-blue-500' }
+        };
+
+        // 狀態變數
+        let nodes = [];              // 所有 37 個孔位物件
+        let currentTurnIdx = 0;      // 0: r, 1: b
+        let captures = { r: 0, b: 0 }; // 雙方累計吃子數
+        let selectedNodeId = null;   // 目前選中的棋子所在孔位 ID
+        let turnStartNodeId = null;  // 本回合開始時的原始出發孔位 ID
+        let isChainJumping = false;  // 是否正處於「連續跳躍」中（此時只能繼續跳或按結束連跳，不可選別顆子）
+        let hasCapturedThisTurn = false; // 本回合移動過程中是否已吃過子
+        let validMoves = [];         // 目前選中棋子的合法落點 [{ targetId, isJump, jumpedId }]
+        let jumpTrail = [];          // 記錄當前連續跳躍的座標路徑 [{x, y}, ...]
+        let lastTrapNotice = '';     // 記錄上一手因陣地陷阱消失的提示訊息
+        let pendingDangerNodes = { r: new Set(), b: new Set() }; // 記錄停留在己方屬性陷阱(rr/bb)上、下回合必須離開警戒區的節點 ID
+        let movedFromDangerThisTurn = false; // 記錄本回合移動的棋子是否原本就處於警戒狀態
+        let gameOver = false;
+
+        // DOM 元素
+        const holesLayer = document.getElementById('holesLayer');
+        const trailLayer = document.getElementById('trailLayer');
+        const hintsLayer = document.getElementById('hintsLayer');
+        const piecesLayer = document.getElementById('piecesLayer');
+        const turnBanner = document.getElementById('turnBanner');
+        const btnEndTurn = document.getElementById('btnEndTurn');
+        const winModal = document.getElementById('winModal');
+
+        // ==========================================
+        // 2. 初始化棋盤節點與鄰居關係
+        // ==========================================
+        function initBoardData() {
+            nodes = [];
+            let idCounter = 0;
+
+            BOARD_SPEC.forEach(spec => {
+                const count = spec.cells.length;
+                const startX = -((count - 1) * DX) / 2;
+
+                spec.cells.forEach((code, idx) => {
+                    const x = +(startX + idx * DX).toFixed(3);
+                    const y = +spec.y.toFixed(3);
+
+                    // 解析起始棋子：r = 紅子, b = 藍子, y = 黃色路障
+                    let startPiece = null;
+                    if (code === 'r') startPiece = 'r';
+                    else if (code === 'b') startPiece = 'b';
+                    else if (code === 'y') startPiece = 'y';
+
+                    nodes.push({
+                        id: idCounter++,
+                        x,
+                        y,
+                        code,
+                        startPiece,
+                        piece: startPiece // 當前佔據此孔的棋子 ('r' | 'y' | 'b' | null)
+                    });
+                });
+            });
+        }
+
+        // 幾何輔助：找尋距離 (tx, ty) 最近的節點（容許誤差 1.5 單位）
+        function findNodeAt(tx, ty) {
+            for (const n of nodes) {
+                if (Math.hypot(n.x - tx, n.y - ty) < 1.5) {
+                    return n;
+                }
+            }
+            return null;
+        }
+
+        // 6 個標準六角方向向量（距離為 30）
+        const DIRS = [
+            { dx:  30, dy: 0 },
+            { dx: -30, dy: 0 },
+            { dx:  15, dy:  DY },
+            { dx: -15, dy:  DY },
+            { dx:  15, dy: -DY },
+            { dx: -15, dy: -DY }
+        ];
+
+        // 判斷某玩家對該格的陷阱狀態：
+        // 'instant' = 對方陣地陷阱（停留立即死）
+        // 'delayed' = 己方陣地陷阱（本回合可停，但下一己方回合結束前未移動則死）
+        // null = 安全格
+        function getTrapTypeForPlayer(node, player) {
+            if (!node) return null;
+            if (node.code === 'rr') {
+                return player === 'b' ? 'instant' : 'delayed';
+            }
+            if (node.code === 'bb') {
+                return player === 'r' ? 'instant' : 'delayed';
+            }
+            return null;
+        }
+
+        // ==========================================
+        // 3. 跳棋移動與跳躍規則運算
+        // ==========================================
+        function computeValidMoves(nodeId, jumpOnly = false) {
+            const origin = nodes[nodeId];
+            if (!origin) return [];
+            const moves = [];
+
+            for (const d of DIRS) {
+                const adj = findNodeAt(origin.x + d.dx, origin.y + d.dy);
+                if (!adj) continue;
+
+                // 情況 A：相鄰空位（單步移動，任意空位皆可走入與停留）
+                if (!jumpOnly && adj.piece === null) {
+                    moves.push({ targetId: adj.id, isJump: false, jumpedId: null });
+                }
+                // 情況 B：相鄰有棋子，檢查正後方直線一格是否為空位
+                else if (adj.piece !== null) {
+                    const land = findNodeAt(origin.x + d.dx * 2, origin.y + d.dy * 2);
+                    if (land && land.piece === null) {
+                        moves.push({ targetId: land.id, isJump: true, jumpedId: adj.id });
+                    }
+                }
+            }
+            return moves;
+        }
+
+        // ==========================================
+        // 4. 繪製底層靜態孔洞
+        // ==========================================
+        function renderHoles() {
+            holesLayer.innerHTML = '';
+
+            nodes.forEach(n => {
+                if (n.code === 'rr' || n.code === 'bb') {
+                    // rr（紅方警戒格）/ bb（藍方警戒格）
+                    const isRedTrap = n.code === 'rr';
+                    const outer = createSvgEl('circle', {
+                        cx: n.x,
+                        cy: n.y,
+                        r: 12.2,
+                        fill: isRedTrap ? '#fee2e2' : '#dbeafe',
+                        stroke: isRedTrap ? '#ef4444' : '#3b82f6',
+                        'stroke-dasharray': '3 2',
+                        'stroke-width': 1.8
+                    });
+                    holesLayer.appendChild(outer);
+
+                    const inner = createSvgEl('circle', {
+                        cx: n.x,
+                        cy: n.y,
+                        r: 8.5,
+                        fill: isRedTrap ? '#fff1f2' : '#eff6ff',
+                        stroke: isRedTrap ? '#fca5a5' : '#93c5fd',
+                        'stroke-width': 1
+                    });
+                    holesLayer.appendChild(inner);
+
+                    const mark = createSvgEl('path', {
+                        d: `M ${n.x - 2.8} ${n.y - 2.8} L ${n.x + 2.8} ${n.y + 2.8} M ${n.x + 2.8} ${n.y - 2.8} L ${n.x - 2.8} ${n.y + 2.8}`,
+                        stroke: isRedTrap ? '#f87171' : '#60a5fa',
+                        'stroke-width': 1.3,
+                        'stroke-linecap': 'round'
+                    });
+                    holesLayer.appendChild(mark);
+                } else if (n.code === 'r' || n.code === 'b' || n.code === 'y') {
+                    // 起始區底孔（淡色外環標記初始陣地）
+                    const ringColor = n.code === 'r' ? '#fca5a5' : (n.code === 'b' ? '#93c5fd' : '#fde047');
+                    const hole = createSvgEl('circle', {
+                        cx: n.x,
+                        cy: n.y,
+                        r: 10.6,
+                        fill: '#ffffff',
+                        stroke: ringColor,
+                        'stroke-width': 2
+                    });
+                    holesLayer.appendChild(hole);
+                } else {
+                    // w：一般白色安全孔洞
+                    const hole = createSvgEl('circle', {
+                        cx: n.x,
+                        cy: n.y,
+                        r: 10.2,
+                        fill: '#ffffff',
+                        stroke: '#cbd5e1',
+                        'stroke-width': 1.8
+                    });
+                    holesLayer.appendChild(hole);
+                }
+            });
+        }
+
+        // ==========================================
+        // 5. 動態繪製棋子、可走提示與連跳軌跡
+        // ==========================================
+        function renderDynamic() {
+            const activePlayer = PLAYERS[currentTurnIdx];
+
+            // 5.1 繪製連跳軌跡
+            trailLayer.innerHTML = '';
+            if (jumpTrail.length > 1) {
+                const pts = jumpTrail.map(p => `${p.x},${p.y}`).join(' ');
+                const line = createSvgEl('polyline', {
+                    points: pts,
+                    fill: 'none',
+                    stroke: '#fbbf24',
+                    'stroke-width': 3.5,
+                    'stroke-linecap': 'round',
+                    'stroke-linejoin': 'round',
+                    'stroke-dasharray': '4 3',
+                    opacity: 0.9
+                });
+                trailLayer.appendChild(line);
+
+                jumpTrail.forEach((p, idx) => {
+                    if (idx < jumpTrail.length - 1) {
+                        const dot = createSvgEl('circle', {
+                            cx: p.x,
+                            cy: p.y,
+                            r: 3.5,
+                            fill: '#fbbf24'
+                        });
+                        trailLayer.appendChild(dot);
+                    }
+                });
+            }
+
+            // 5.2 繪製棋子
+            piecesLayer.innerHTML = '';
+            nodes.forEach(n => {
+                if (!n.piece) return;
+
+                const isMine = (n.piece === activePlayer) && !gameOver;
+                const isObstacle = (n.piece === 'y');
+                const isSelected = (n.id === selectedNodeId);
+
+                const g = createSvgEl('g', {
+                    class: isObstacle ? '' : `piece-group ${isSelected ? 'piece-selected' : ''}`
+                });
+
+                // 選中光環
+                if (isSelected) {
+                    const aura = createSvgEl('circle', {
+                        cx: n.x,
+                        cy: n.y,
+                        r: 13.5,
+                        fill: 'none',
+                        stroke: '#ffffff',
+                        'stroke-width': 2.5
+                    });
+                    g.appendChild(aura);
+                }
+
+                // 立體彈珠本體
+                const ball = createSvgEl('circle', {
+                    cx: n.x,
+                    cy: n.y,
+                    r: 9.8,
+                    fill: `url(#grad-${n.piece})`,
+                    stroke: isSelected ? '#ffffff' : 'rgba(0,0,0,0.35)',
+                    'stroke-width': isSelected ? 2 : 1.2
+                });
+                g.appendChild(ball);
+
+                // 高光反光點
+                const shine = createSvgEl('ellipse', {
+                    cx: n.x - 3,
+                    cy: n.y - 3.2,
+                    rx: 2.8,
+                    ry: 1.7,
+                    fill: 'rgba(255,255,255,0.65)',
+                    transform: `rotate(-25 ${n.x - 3} ${n.y - 3.2})`
+                });
+                g.appendChild(shine);
+
+                // 若為黃色路障，加上深色十字標記表示不可移動
+                if (isObstacle) {
+                    const cross = createSvgEl('path', {
+                        d: `M ${n.x - 3.2} ${n.y - 3.2} L ${n.x + 3.2} ${n.y + 3.2} M ${n.x + 3.2} ${n.y - 3.2} L ${n.x - 3.2} ${n.y + 3.2}`,
+                        stroke: '#713f12',
+                        'stroke-width': 1.8,
+                        'stroke-linecap': 'round',
+                        opacity: 0.75
+                    });
+                    g.appendChild(cross);
+                }
+
+                // 若該棋子正處於「下回合不移動就會死」的警戒狀態（停在己方 rr 或 bb），加上閃爍警告環與驚嘆標記
+                if (!isObstacle && pendingDangerNodes[n.piece] && pendingDangerNodes[n.piece].has(n.id)) {
+                    const warnRing = createSvgEl('circle', {
+                        cx: n.x,
+                        cy: n.y,
+                        r: 12.2,
+                        fill: 'none',
+                        stroke: '#f59e0b',
+                        'stroke-width': 2.2,
+                        'stroke-dasharray': '2.5 2'
+                    });
+                    g.appendChild(warnRing);
+
+                    const warnDot = createSvgEl('circle', {
+                        cx: n.x,
+                        cy: n.y,
+                        r: 2.5,
+                        fill: '#fef08a'
+                    });
+                    g.appendChild(warnDot);
+                }
+
+                // 點擊事件：只能選取當前回合玩家的棋子（且非連跳鎖定中）
+                if (isMine && !isChainJumping) {
+                    g.addEventListener('click', () => handleSelectPiece(n.id));
+                }
+
+                piecesLayer.appendChild(g);
+            });
+
+            // 5.3 繪製合法移動提示圈
+            hintsLayer.innerHTML = '';
+            validMoves.forEach(m => {
+                const target = nodes[m.targetId];
+                const trapType = getTrapTypeForPlayer(target, activePlayer);
+                const isInstantTrap = trapType === 'instant';
+                const isDelayedTrap = trapType === 'delayed';
+                const hintGroup = createSvgEl('g', { class: 'valid-hint' });
+
+                const outer = createSvgEl('circle', {
+                    cx: target.x,
+                    cy: target.y,
+                    r: 10.5,
+                    fill: isInstantTrap
+                        ? 'rgba(239, 68, 68, 0.38)'
+                        : (isDelayedTrap
+                            ? 'rgba(245, 158, 11, 0.35)'
+                            : (m.isJump ? 'rgba(251, 191, 36, 0.35)' : 'rgba(255, 255, 255, 0.45)')),
+                    stroke: isInstantTrap ? '#ef4444' : (isDelayedTrap ? '#f97316' : (m.isJump ? '#f59e0b' : '#ffffff')),
+                    'stroke-width': 2.5,
+                    'stroke-dasharray': (isInstantTrap || isDelayedTrap) ? '3 2' : 'none'
+                });
+                const centerDot = createSvgEl('circle', {
+                    cx: target.x,
+                    cy: target.y,
+                    r: 3.5,
+                    fill: isInstantTrap ? '#ef4444' : (isDelayedTrap ? '#f97316' : (m.isJump ? '#fbbf24' : '#ffffff'))
+                });
+
+                hintGroup.appendChild(outer);
+                hintGroup.appendChild(centerDot);
+                hintGroup.addEventListener('click', () => handleMoveTo(m));
+                hintsLayer.appendChild(hintGroup);
+            });
+
+            updateHud();
+        }
+
+        // ==========================================
+        // 6. 玩家互動邏輯
+        // ==========================================
+        function handleSelectPiece(nodeId) {
+            if (gameOver || isChainJumping) return;
+
+            lastTrapNotice = '';
+            // 點擊同一顆棋子可取消選取
+            if (selectedNodeId === nodeId) {
+                selectedNodeId = null;
+                turnStartNodeId = null;
+                hasCapturedThisTurn = false;
+                movedFromDangerThisTurn = false;
+                validMoves = [];
+                jumpTrail = [];
+            } else {
+                selectedNodeId = nodeId;
+                turnStartNodeId = nodeId;
+                hasCapturedThisTurn = false;
+                movedFromDangerThisTurn = false;
+                validMoves = computeValidMoves(nodeId, false);
+                jumpTrail = [{ x: nodes[nodeId].x, y: nodes[nodeId].y }];
+            }
+            renderDynamic();
+        }
+
+        function handleMoveTo(move) {
+            if (gameOver || selectedNodeId === null) return;
+
+            const fromNode = nodes[selectedNodeId];
+            const toNode = nodes[move.targetId];
+            const activePlayer = PLAYERS[currentTurnIdx];
+
+            // 若本回合第一步是從警戒格出發，記錄此棋子原本就處於警戒狀態，並從原格子移除待結算標記
+            if (pendingDangerNodes[activePlayer].has(fromNode.id)) {
+                movedFromDangerThisTurn = true;
+                pendingDangerNodes[activePlayer].delete(fromNode.id);
+            }
+            toNode.piece = fromNode.piece;
+            fromNode.piece = null;
+            jumpTrail.push({ x: toNode.x, y: toNode.y });
+
+            // 若為跳躍移動，檢查被跳過的相鄰棋子：只要不是自己的棋子就吃掉（包含對手與黃色路障）
+            if (move.isJump && move.jumpedId !== null) {
+                const jumpedNode = nodes[move.jumpedId];
+                if (jumpedNode && jumpedNode.piece !== null && jumpedNode.piece !== activePlayer) {
+                    const victimOwner = jumpedNode.piece;
+                    if (pendingDangerNodes[victimOwner]) {
+                        pendingDangerNodes[victimOwner].delete(jumpedNode.id);
+                    }
+                    jumpedNode.piece = null;
+                    captures[activePlayer] += 1;
+                    hasCapturedThisTurn = true;
+                }
+            }
+
+            // 檢查是否達成結束條件（紅藍任一方全滅）
+            if (checkGameOver()) {
+                selectedNodeId = null;
+                turnStartNodeId = null;
+                hasCapturedThisTurn = false;
+                validMoves = [];
+                isChainJumping = false;
+                renderDynamic();
+                showVictory();
+                return;
+            }
+
+            // 若在連跳過程中跳回本回合的原始出發格子：
+            // 若過程中「沒有吃子」，取消連跳狀態並恢復為一般選取狀態；
+            // 若過程中「有吃子」，則視為有效連跳落點（可繼續連跳或點選結束連跳）
+            if (isChainJumping && toNode.id === turnStartNodeId && !hasCapturedThisTurn) {
+                isChainJumping = false;
+                selectedNodeId = toNode.id;
+                validMoves = computeValidMoves(toNode.id, false);
+                jumpTrail = [{ x: toNode.x, y: toNode.y }];
+                renderDynamic();
+                return;
+            }
+
+            // 只要落點為「對方陣地陷阱 (instant)」，立即觸發死亡消失並結束回合
+            if (getTrapTypeForPlayer(toNode, activePlayer) === 'instant') {
+                endTurn(toNode.id);
+                return;
+            }
+
+            // 如果是單步移動，直接結束回合
+            if (!move.isJump) {
+                endTurn(toNode.id);
+                return;
+            }
+
+            // 如果是跳躍移動，檢查落點是否還能繼續跳躍（連續跳躍）
+            selectedNodeId = toNode.id;
+            const nextJumps = computeValidMoves(toNode.id, true);
+
+            if (nextJumps.length > 0) {
+                isChainJumping = true;
+                validMoves = nextJumps;
+                renderDynamic();
+            } else {
+                // 無後續可跳目標，自動結束回合
+                endTurn(toNode.id);
+            }
+        }
+
+        function endTurn(finalNodeId = selectedNodeId) {
+            const activePlayer = PLAYERS[currentTurnIdx];
+            const notices = [];
+
+            // 1. 先結算本回合結束時「仍未移走」的上一回合己方陷阱警戒棋子 (rr/bb)
+            const expiredIds = Array.from(pendingDangerNodes[activePlayer]);
+            expiredIds.forEach(nodeId => {
+                // 若本回合最後停在同一格（例如跳出去又跳回同一格停留），也算沒有離開該陷阱格
+                const n = nodes[nodeId];
+                if (n && n.piece === activePlayer && getTrapTypeForPlayer(n, activePlayer) === 'delayed') {
+                    n.piece = null;
+                    captures[activePlayer] -= 1;
+                    notices.push(`⚠️ ${PLAYER_META[activePlayer].name}在 ${n.code} 停留兩回合未移動，棋子消失且吃子 -1！`);
+                }
+            });
+            pendingDangerNodes[activePlayer].clear();
+
+            // 2. 再檢查本回合最終停留的格子
+            if (finalNodeId !== null) {
+                const landedNode = nodes[finalNodeId];
+                if (landedNode && landedNode.piece === activePlayer) {
+                    const trapType = getTrapTypeForPlayer(landedNode, activePlayer);
+                    if (trapType === 'instant') {
+                        // 踩中對方屬性陷阱（紅停 bb / 藍停 rr）：直接死亡消失且吃子 -1
+                        landedNode.piece = null;
+                        captures[activePlayer] -= 1;
+                        notices.push(`⚠️ ${PLAYER_META[activePlayer].name}停在 ${landedNode.code}，直接死亡且吃子 -1！`);
+                    } else if (trapType === 'delayed') {
+                        if (movedFromDangerThisTurn) {
+                            // 原本就在警戒格上，本回合移動後又停在己方警戒格（包含另一個警戒格或跳回原警戒格）：直接消失且吃子 -1
+                            landedNode.piece = null;
+                            captures[activePlayer] -= 1;
+                            notices.push(`⚠️ ${PLAYER_META[activePlayer].name}從警戒格移動後仍停留在 ${landedNode.code}，棋子消失且吃子 -1！`);
+                        } else {
+                            // 首次停在己方屬性陷阱（紅停 rr / 藍停 bb）：標記為警戒，下回合未離開警戒區則死
+                            pendingDangerNodes[activePlayer].add(landedNode.id);
+                            notices.push(`⏳ ${PLAYER_META[activePlayer].name}停在 ${landedNode.code}，下回合若未離開警戒區將會消失！`);
+                        }
+                    }
+                }
+            }
+
+            lastTrapNotice = notices.join(' ');
+
+            selectedNodeId = null;
+            turnStartNodeId = null;
+            isChainJumping = false;
+            hasCapturedThisTurn = false;
+            movedFromDangerThisTurn = false;
+            validMoves = [];
+            jumpTrail = [];
+
+            // 若因為停留消失導致某一方全滅，立即結束遊戲
+            if (checkGameOver()) {
+                renderDynamic();
+                showVictory();
+                return;
+            }
+
+            currentTurnIdx = (currentTurnIdx + 1) % PLAYERS.length;
+            renderDynamic();
+        }
+
+        // ==========================================
+        // 7. 勝負判定與介面狀態更新
+        // ==========================================
+        function getRemainingCount(player) {
+            return nodes.filter(n => n.piece === player).length;
+        }
+
+        function checkGameOver() {
+            // 紅藍其中一方棋子全滅（剩餘 0 顆）即結束遊戲
+            return getRemainingCount('r') === 0 || getRemainingCount('b') === 0;
+        }
+
+        function updateHud() {
+            const activePlayer = PLAYERS[currentTurnIdx];
+            const meta = PLAYER_META[activePlayer];
+
+            // 更新雙方卡片吃子數與剩餘棋子數
+            PLAYERS.forEach(p => {
+                const card = document.getElementById(`card-${p}`);
+                const score = document.getElementById(`score-${p}`);
+                const remain = getRemainingCount(p);
+                score.textContent = `吃子: ${captures[p]} 顆｜剩餘: ${remain} 顆`;
+
+                if (p === activePlayer && !gameOver) {
+                    card.className = `p-2.5 rounded-2xl border-2 ${PLAYER_META[p].border} bg-white shadow-md scale-[1.03] transition-all flex flex-col items-center`;
+                } else {
+                    card.className = `p-2.5 rounded-2xl border-2 border-slate-200 bg-white/70 opacity-75 transition-all flex flex-col items-center`;
+                }
+            });
+
+            // 更新回合提示與「結束連跳」按鈕
+            if (isChainJumping) {
+                const currentNode = selectedNodeId !== null ? nodes[selectedNodeId] : null;
+                const trapTypeNow = getTrapTypeForPlayer(currentNode, activePlayer);
+                let trapWarn = '';
+                if (trapTypeNow === 'instant') {
+                    trapWarn = `（⚠️ 目前在 ${currentNode.code}，若直接結束連跳會直接死亡且吃子 -1！）`;
+                } else if (trapTypeNow === 'delayed') {
+                    trapWarn = `（⏳ 目前在 ${currentNode.code}，若停在此格下回合必須移動！）`;
+                }
+                turnBanner.innerHTML = `
+                    <span class="w-3 h-3 rounded-full animate-ping" style="background:${meta.color}"></span>
+                    <span><strong class="${meta.text}">${meta.name}</strong> 連續跳躍中！${trapWarn}</span>
+                `;
+                btnEndTurn.classList.remove('hidden');
+            } else {
+                const hintText = selectedNodeId !== null ? '請點擊白圈或金圈移動' : '請選擇一顆己方棋子';
+                const noticeHtml = lastTrapNotice
+                    ? `<span class="text-xs font-bold text-rose-600 ml-1">${lastTrapNotice}</span>`
+                    : '';
+                turnBanner.innerHTML = `
+                    <span class="w-3.5 h-3.5 rounded-full shrink-0" style="background:${meta.color}"></span>
+                    <span>輪到 <strong class="${meta.text}">${meta.name}</strong>：${hintText}${noticeHtml}</span>
+                `;
+                btnEndTurn.classList.add('hidden');
+            }
+        }
+
+        function showVictory() {
+            gameOver = true;
+            const winBadge = document.getElementById('winBadge');
+            const winTitle = document.getElementById('winTitle');
+            const winDesc = document.getElementById('winDesc');
+
+            const redScore = captures.r;
+            const blueScore = captures.b;
+            const wipedOutName = getRemainingCount('r') === 0 ? '紅方' : '藍方';
+
+            if (redScore > blueScore) {
+                const meta = PLAYER_META.r;
+                winBadge.style.backgroundColor = meta.ring;
+                winTitle.textContent = `${meta.name}獲勝！`;
+                winTitle.className = `text-2xl font-black mb-1 ${meta.text}`;
+            } else if (blueScore > redScore) {
+                const meta = PLAYER_META.b;
+                winBadge.style.backgroundColor = meta.ring;
+                winTitle.textContent = `${meta.name}獲勝！`;
+                winTitle.className = `text-2xl font-black mb-1 ${meta.text}`;
+            } else {
+                winBadge.style.backgroundColor = '#e2e8f0';
+                winTitle.textContent = '雙方平手！';
+                winTitle.className = 'text-2xl font-black mb-1 text-slate-800';
+            }
+
+            winDesc.textContent = `${wipedOutName}全滅結束！最終吃子數：紅方 ${redScore} 顆 vs 藍方 ${blueScore} 顆`;
+
+            winModal.classList.remove('hidden');
+            winModal.classList.add('flex');
+        }
+
+        function resetGame() {
+            gameOver = false;
+            currentTurnIdx = 0;
+            captures = { r: 0, b: 0 };
+            selectedNodeId = null;
+            turnStartNodeId = null;
+            isChainJumping = false;
+            hasCapturedThisTurn = false;
+            movedFromDangerThisTurn = false;
+            validMoves = [];
+            jumpTrail = [];
+            lastTrapNotice = '';
+            pendingDangerNodes = { r: new Set(), b: new Set() };
+            winModal.classList.add('hidden');
+            winModal.classList.remove('flex');
+
+            initBoardData();
+            renderHoles();
+            renderDynamic();
+        }
+
+        // SVG 建立輔助函式
+        function createSvgEl(tag, attrs) {
+            const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+            for (const [k, v] of Object.entries(attrs)) {
+                el.setAttribute(k, v);
+            }
+            return el;
+        }
+
+        // 綁定按鈕事件
+        document.getElementById('btnReset').addEventListener('click', resetGame);
+        document.getElementById('btnPlayAgain').addEventListener('click', resetGame);
+        btnEndTurn.addEventListener('click', () => {
+            if (isChainJumping && !gameOver) endTurn();
+        });
+
+        // 啟動遊戲
+        resetGame();
+    </script>
+</body>
+</html>
